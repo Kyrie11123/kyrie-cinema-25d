@@ -1,0 +1,9 @@
+__pycache__/
+*.py[cod]
+.env
+.env.*
+_lan_tls/
+*.pem
+*.key
+.DS_Store
+Thumbs.db
