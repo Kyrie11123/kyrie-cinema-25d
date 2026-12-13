@@ -158,6 +158,25 @@ INDEX_TEMPLATE = r"""<!DOCTYPE html>
     width: 13px; height: 13px; display: block;
     stroke: rgba(255, 252, 244, 0.95); fill: none; stroke-width: 1.5;
   }
+  .gacha-pill {
+    position: absolute; top: 11px; left: 11px; z-index: 4;
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 5px 10px;
+    border-radius: 999px; text-decoration: none;
+    border: 0.5px solid rgba(246, 206, 108, 0.52);
+    background: rgba(22, 16, 8, 0.62);
+    backdrop-filter: blur(20px) saturate(160%); -webkit-backdrop-filter: blur(20px) saturate(160%);
+    box-shadow: inset 0 0.5px 0 rgba(255,244,206,0.34), 0 6px 18px rgba(0,0,0,0.42);
+    color: #ffe8a6;
+    font-size: 10px; font-weight: 500; letter-spacing: 0.10em;
+    transition: transform 0.24s cubic-bezier(.22,1,.36,1), background 0.24s ease, border-color 0.24s ease;
+  }
+  .gacha-pill:hover {
+    background: rgba(232, 174, 52, 0.28);
+    border-color: rgba(255, 226, 136, 0.85);
+    transform: scale(1.05);
+  }
+  .gacha-pill:active { transform: scale(0.96); }
   .card-meta {
     position: absolute; left: 14px; right: 14px; bottom: 14px; z-index: 2;
     display: flex; flex-direction: column; gap: 3px;
@@ -544,6 +563,10 @@ def _safe_slug(name: str) -> str:
     return re.sub(r"[^a-zA-Z0-9_\-]+", "_", name).strip("_") or "card"
 
 
+def _has_card_output(p: Path) -> bool:
+    return (p / "output" / "interactive_3d_card.html").exists() or (p / "output" / "legend_gacha_card.html").exists()
+
+
 def _discover_tasks(tasks_dir: Path, only_tasks: list[str] | None = None, prefer_4k: bool = True) -> list[Path]:
     if only_tasks:
         found = []
@@ -552,14 +575,14 @@ def _discover_tasks(tasks_dir: Path, only_tasks: list[str] | None = None, prefer
             if not p.is_absolute():
                 p = tasks_dir / t
             p = p.expanduser().resolve()
-            if (p / "output" / "interactive_3d_card.html").exists():
+            if _has_card_output(p):
                 found.append(p)
         return found
 
     if not tasks_dir.exists():
         return []
     candidates = sorted(
-        [d for d in tasks_dir.iterdir() if d.is_dir() and (d / "output" / "interactive_3d_card.html").exists()],
+        [d for d in tasks_dir.iterdir() if d.is_dir() and _has_card_output(d)],
         key=lambda p: p.name.lower(),
     )
     if prefer_4k:
@@ -617,7 +640,7 @@ def build_gallery(
 
     task_dirs = _discover_tasks(tasks_dir, only_tasks=only_tasks, prefer_4k=True)
     if not task_dirs:
-        raise FileNotFoundError(f"No built tasks (with output/interactive_3d_card.html) found in {tasks_dir}")
+        raise FileNotFoundError(f"No built tasks (with interactive_3d_card.html or legend_gacha_card.html) found in {tasks_dir}")
 
     parts = []
     live_map = {}
@@ -630,10 +653,25 @@ def build_gallery(
         num = f"{idx:02d}"
         slug = _safe_slug(tdir.name)
         html_name = f"card_{num}_{slug}.html"
+        gacha_name = f"gacha_{num}_{slug}.html"
         thumb_name = f"thumb_{num}_{slug}.webp"
 
         src_html = tdir / "output" / "interactive_3d_card.html"
-        shutil.copy2(src_html, out_dir / html_name)
+        src_gacha = tdir / "output" / "legend_gacha_card.html"
+        gacha_pill = ""
+        if src_gacha.exists():
+            shutil.copy2(src_gacha, out_dir / gacha_name)
+            src_qr = tdir / "output" / "legend_gacha_card_qr.png"
+            if src_qr.exists():
+                shutil.copy2(src_qr, out_dir / src_qr.name)
+        if src_html.exists():
+            shutil.copy2(src_html, out_dir / html_name)
+            primary_href = html_name
+            if src_gacha.exists():
+                gacha_pill = f'<a class="gacha-pill" href="{gacha_name}" title="进入 3D 典藏抽卡模式">✦ 抽卡</a>'
+        else:
+            primary_href = gacha_name
+            gacha_pill = f'<span class="gacha-pill">✦ 传世抽卡</span>'
 
         src_img = tdir / "original_clean.png"
         if not src_img.exists():
@@ -660,8 +698,8 @@ def build_gallery(
             )
 
         parts.append(
-            f'<div class="card-wrap" style="--card-aspect:{aspect_css};">{live_btn}'
-            f'<a class="card" href="{html_name}">'
+            f'<div class="card-wrap" style="--card-aspect:{aspect_css};">{gacha_pill}{live_btn}'
+            f'<a class="card" href="{primary_href}">'
             f'<img src="{thumb_name}" alt="{title}" loading="eager" />'
             f'<div class="card-meta">'
             f'<span class="card-num">{num} · {tier_lbl} · {n_layers} LAYERS</span>'
